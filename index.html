@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitoramento Terapêutico Completo</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg: #e3f2fd; --card: #ffffff; --primary: #7986cb; 
+            --accent: #bbdefb; --text: #37474f; --success: #4db6ac;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); padding: 20px; display: flex; justify-content: center; }
+        .container { background: var(--card); padding: 30px; border-radius: 20px; max-width: 650px; width: 100%; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+        
+        h2, h3 { color: var(--primary); text-align: center; margin-bottom: 25px; }
+        .section-title { font-weight: bold; margin: 20px 0 10px; display: block; border-bottom: 2px solid var(--bg); padding-bottom: 5px; }
+        
+        .input-full { width: 100%; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; box-sizing: border-box; margin-bottom: 10px; font-size: 1rem; }
+        
+        /* Escalas */
+        .scale { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 15px; }
+        .scale label { flex: 1; margin: 0; position: relative; }
+        .scale input { display: none; }
+        .scale span { display: block; text-align: center; background: var(--accent); padding: 10px 0; border-radius: 6px; cursor: pointer; font-size: 0.85rem; font-weight: bold; transition: 0.3s; }
+        .scale input:checked + span { background: var(--primary); color: white; transform: translateY(-2px); }
+
+        .row { display: flex; gap: 15px; margin-top: 10px; }
+        .row div { flex: 1; }
+        
+        textarea { width: 100%; height: 100px; border: 2px solid var(--accent); border-radius: 8px; padding: 12px; box-sizing: border-box; resize: none; }
+
+        .btn { width: 100%; padding: 16px; border: none; border-radius: 10px; color: white; font-weight: bold; cursor: pointer; font-size: 1rem; margin-top: 15px; transition: 0.3s; }
+        .btn-save { background: var(--primary); }
+        .btn-save:hover { background: #5c6bc0; }
+        .btn-pdf { background: var(--success); }
+        
+        canvas { background: #fff; border-radius: 10px; margin: 20px 0; padding: 10px; border: 1px solid var(--accent); }
+        .history-info { font-size: 0.85rem; color: #78909c; text-align: center; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Diário de Saúde Mental</h2>
+    
+    <div id="form-container">
+        <label class="section-title">Identificação</label>
+        <input type="text" id="nome" class="input-full" placeholder="Seu nome completo">
+
+        <label class="section-title">Humor Geral</label>
+        <div class="scale">
+            <label><input type="radio" name="mood" value="1"><span>😫</span></label>
+            <label><input type="radio" name="mood" value="2"><span>😔</span></label>
+            <label><input type="radio" name="mood" value="3" checked><span>😐</span></label>
+            <label><input type="radio" name="mood" value="4"><span>😊</span></label>
+            <label><input type="radio" name="mood" value="5"><span>🤩</span></label>
+        </div>
+
+        <label class="section-title">Avalie de 0 a 10</label>
+        <label>Ansiedade</label>
+        <div class="scale" id="ans-grid"></div>
+        
+        <label>Irritabilidade</label>
+        <div class="scale" id="irr-grid"></div>
+        
+        <label>Sensação de Pertencimento</label>
+        <div class="scale" id="per-grid"></div>
+        
+        <label>Satisfação com Trabalho</label>
+        <div class="scale" id="tra-grid"></div>
+
+        <div class="row">
+            <div>
+                <label>Atividade Física?</label>
+                <select id="atividade" class="input-full">
+                    <option value="Sim">Sim</option>
+                    <option value="Não">Não</option>
+                </select>
+            </div>
+            <div>
+                <label>Horas de Sono</label>
+                <input type="number" id="sono" class="input-full" min="0" max="24" value="8">
+            </div>
+        </div>
+
+        <label class="section-title">Relato do Dia</label>
+        <textarea id="relato" placeholder="Como você se sente hoje?"></textarea>
+
+        <button class="btn btn-save" onclick="salvarDados()">Salvar Registro de Hoje</button>
+    </div>
+
+    <hr style="margin: 40px 0; border: 1px solid var(--accent);">
+
+    <h3>Sua Evolução Semanal</h3>
+    <p class="history-info">O gráfico exibe os últimos 7 dias salvos.</p>
+    <canvas id="graficoSemanal"></canvas>
+    
+    <button class="btn btn-pdf" onclick="gerarPDF()">Baixar Relatório Semanal (PDF)</button>
+</div>
+
+<script>
+    // Gerador de escalas numéricas
+    function gerarEscalaUI(id, nome) {
+        const el = document.getElementById(id);
+        for(let i=0; i<=10; i++) {
+            el.innerHTML += `<label><input type="radio" name="${nome}" value="${i}" ${i==5?'checked':''}><span>${i}</span></label>`;
+        }
+    }
+    gerarEscalaUI('ans-grid', 'ansiedade');
+    gerarEscalaUI('irr-grid', 'irritabilidade');
+    gerarEscalaUI('per-grid', 'pertencimento');
+    gerarEscalaUI('tra-grid', 'trabalho');
+
+    function salvarDados() {
+        const nome = document.getElementById('nome').value;
+        if(!nome) return alert("Por favor, preencha seu nome.");
+
+        const getVal = (n) => document.querySelector(`input[name="${n}"]:checked`).value;
+        const dataHoje = new Date().toLocaleDateString('pt-BR');
+
+        const novoRegistro = {
+            data: dataHoje,
+            nome: nome,
+            humor: parseInt(getVal('mood')),
+            ansiedade: parseInt(getVal('ansiedade')),
+            irritabilidade: parseInt(getVal('irritabilidade')),
+            pertencimento: parseInt(getVal('pertencimento')),
+            trabalho: parseInt(getVal('trabalho')),
+            atividade: document.getElementById('atividade').value,
+            sono: document.getElementById('sono').value,
+            relato: document.getElementById('relato').value
+        };
+
+        let historico = JSON.parse(localStorage.getItem('psico_data') || '[]');
+        // Remove registro antigo do mesmo dia se existir
+        historico = historico.filter(item => item.data !== dataHoje);
+        historico.push(novoRegistro);
+        
+        // Mantém apenas os últimos 7 dias
+        if(historico.length > 7) historico.shift();
+        
+        localStorage.setItem('psico_data', JSON.stringify(historico));
+        alert("Dados salvos! O gráfico foi atualizado.");
+        renderizarGrafico();
+    }
+
+    function renderizarGrafico() {
+        const historico = JSON.parse(localStorage.getItem('psico_data') || '[]');
+        const ctx = document.getElementById('graficoSemanal').getContext('2d');
+        
+        if(window.chartObj) window.chartObj.destroy();
+
+        window.chartObj = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: historico.map(h => h.data),
+                datasets: [
+                    { label: 'Ansiedade', data: historico.map(h => h.ansiedade), borderColor: '#ff8a65', tension: 0.3 },
+                    { label: 'Humor (1-5)', data: historico.map(h => h.humor), borderColor: '#7986cb', tension: 0.3 },
+                    { label: 'Trabalho', data: historico.map(h => h.trabalho), borderColor: '#4db6ac', tension: 0.3 }
+                ]
+            },
+            options: { responsive: true, scales: { y: { min: 0, max: 10 } } }
+        });
+    }
+
+    async function gerarPDF() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        const historico = JSON.parse(localStorage.getItem('psico_data') || '[]');
+        const nome = document.getElementById('nome').value || "Paciente";
+
+        if(historico.length === 0) return alert("Não há dados para gerar o PDF.");
+
+        doc.setFontSize(16);
+        doc.text(`Relatório Semanal de Acompanhamento`, 20, 20);
+        doc.setFontSize(12);
+        doc.text(`Paciente: ${nome}`, 20, 30);
+
+        // Adiciona gráfico
+        const canvas = document.getElementById('graficoSemanal');
+        const imgData = canvas.toDataURL('image/png');
+        doc.addImage(imgData, 'PNG', 15, 40, 180, 80);
+
+        // Detalhamento por dia
+        let y = 135;
+        doc.setFont("helvetica", "bold");
+        doc.text("Detalhamento Diário:", 20, 130);
+        
+        historico.forEach((h, index) => {
+            if (y > 270) { doc.addPage(); y = 20; }
+            doc.setFontSize(10);
+            doc.setFont("helvetica", "bold");
+            doc.text(`Data: ${h.data}`, 20, y);
+            doc.setFont("helvetica", "normal");
+            doc.text(`Ans: ${h.ansiedade} | Irrit: ${h.irritabilidade} | Pert: ${h.pertencimento} | Trab: ${h.trabalho} | Sono: ${h.sono}h | Exerc: ${h.atividade}`, 20, y + 5);
+            
+            const txtRelato = doc.splitTextToSize(`Relato: ${h.relato}`, 170);
+            doc.text(txtRelato, 20, y + 10);
+            y += 25;
+        });
+
+        doc.save(`Semanal_${nome.replace(/ /g, '_')}.pdf`);
+    }
+
+    window.onload = renderizarGrafico;
+</script>
+
+</body>
+</html>
